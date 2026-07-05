@@ -80,6 +80,29 @@ security_services = {
 }
 ```
 
+### Security Hub 2.0
+
+Optional block for Security Hub 2.0 prerequisites. Omit the block to disable. See the
+[Security Hub 2.0](../../security-hub-2/) guide for full details.
+
+```hcl
+security_hub_configuration = {
+  enable_security_hub_2        = true
+  create_cost_estimation_role  = true   # default when block is present
+  create_org_delegation_policy = true   # default when block is present
+  enable_threat_detection      = true   # default when block is present
+  aggregation_region           = "us-east-1"
+}
+```
+
+| Field | Type | Default | Description |
+|-------|------|---------|-------------|
+| `enable_security_hub_2` | bool | `false` | Reserved for future Security Hub 2.0 config resources |
+| `create_cost_estimation_role` | bool | `true` | Create `AwsSecurityHubCostEstimatorCrossAccountRole` in the payer account |
+| `create_org_delegation_policy` | bool | `true` | Create the Organizations resource policy for security account delegation |
+| `enable_threat_detection` | bool | `true` | Reserved for future threat detection configuration |
+| `aggregation_region` | string | `"us-east-1"` | Security Hub 2.0 aggregation region (future use) |
+
 ### Log & Findings Buckets
 
 | Parameter | Type | Default | Description |
