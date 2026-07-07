@@ -103,6 +103,11 @@ security_hub_configuration = {
     enable_rds_protection       = true
     enable_runtime_monitoring   = true
   }
+
+  enable_security_hub_cspm = true
+  security_hub_cspm_enabled_standard_arns = [
+    "arn:aws:securityhub:us-east-1::standards/aws-foundational-security-best-practices/v/1.0.0",
+  ]
 }
 ```
 
@@ -116,6 +121,8 @@ security_hub_configuration = {
 | `enable_threat_detection` | bool | `false` | Foundational GuardDuty: per-region on the security account, creates `aws_guardduty_detector`, `aws_guardduty_organization_admin_account` (from payer), and `aws_guardduty_organization_configuration` with `auto_enable_organization_members = "ALL"`. Requires `security_services.disable_guardduty = true` to avoid a conflict with the deprecated `modules/security_services/guardduty.tf`. See note on existing-account enrollment below |
 | `threat_detection_features` | object | `{}` | Per-feature toggles for extended GuardDuty. Each `enable_*` = `true` creates one `aws_guardduty_organization_configuration_feature` resource per enabled region with `auto_enable = "ALL"`. Fields: `enable_ebs_malware_scanning`, `enable_eks_protection`, `enable_s3_protection`, `enable_lambda_protection`, `enable_rds_protection`, `enable_runtime_monitoring`, `enable_eks_runtime_monitoring` (legacy), `enable_ai_analyst` (preview). All default to `false` |
 | `aggregation_region` | string | `"us-east-1"` | Security Hub 2.0 aggregation region |
+| `enable_security_hub_cspm` | bool | `false` | Opt in to Security Hub CSPM (Cloud Security Posture Management) driven from the v2 delegated admin: creates `aws_securityhub_finding_aggregator` (`ALL_REGIONS` — required by AWS Central Configuration, distinct from `aws_securityhub_aggregator_v2`), `aws_securityhub_organization_configuration` (`CENTRAL` mode), a configuration policy named `org_kickstart_standards`, and attaches it to the Root OU. Requires `enable_security_hub_2 = true` and `security_services.disable_securityhub = true` (variable validations enforce both). Discover standard ARNs with `aws securityhub describe-standards`. See [Security Hub 2.0 → Enabling Security Hub CSPM standards](../../security-hub-2/#enabling-security-hub-cspm-standards) |
+| `security_hub_cspm_enabled_standard_arns` | list(string) | `[]` | Standard ARNs carried by the `org_kickstart_standards` configuration policy. Region-scoped ARNs — the region in the ARN must match `aggregation_region`. AWS recommends including the FSBP ARN: `arn:aws:securityhub:<aggregation-region>::standards/aws-foundational-security-best-practices/v/1.0.0`. Ignored when `enable_security_hub_cspm = false` |
 
 **Enrolling existing accounts as GD members** — `auto_enable_organization_members = "ALL"`
 only fires for future accounts joining the org; existing accounts have to be enrolled

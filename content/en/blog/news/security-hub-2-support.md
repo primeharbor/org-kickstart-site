@@ -50,6 +50,58 @@ Two more flags — `enable_security_hub_for_all_accounts` and
 `enable_inspector_for_all_accounts` — control the org policies that actually turn the
 services on in every member account. Those are the interesting ones.
 
+### `enable_security_hub_cspm` — CSPM standards via v2 central config
+
+Turning Security Hub *on* org-wide isn't the same as turning on *standards*. AWS
+recommends enabling at least the **AWS Foundational Security Best Practices** (FSBP)
+standard when CSPM is active. That's now driven from `security_hub_configuration` too,
+with two new fields:
+
+```hcl
+security_hub_configuration = {
+  enable_security_hub_2 = true
+
+  enable_security_hub_cspm = true
+  security_hub_cspm_enabled_standard_arns = [
+    "arn:aws:securityhub:us-east-1::standards/aws-foundational-security-best-practices/v/1.0.0",
+  ]
+}
+```
+
+When `enable_security_hub_cspm = true`, four resources land on the v2 delegated admin
+(security account, aggregation region):
+
+- `aws_securityhub_finding_aggregator.securityhub_cspm` — the v1-style finding aggregator
+  (`linking_mode = "ALL_REGIONS"`). Without this, AWS's Central Configuration API returns
+  `ResourceNotFoundException: Finding Aggregator must be created to enable Central
+  Configuration` on `UpdateOrganizationConfiguration`. Note this is a *separate resource*
+  from `aws_securityhub_aggregator_v2`; both end up in the config when CSPM is on.
+- `aws_securityhub_organization_configuration.securityhub_cspm` — flips the org to
+  `configuration_type = "CENTRAL"`.
+- `aws_securityhub_configuration_policy.org_kickstart_standards` — a configuration policy
+  whose `enabled_standard_arns` comes verbatim from
+  `security_hub_cspm_enabled_standard_arns`.
+- `aws_securityhub_configuration_policy_association.org_kickstart_standards_root` —
+  attaches that policy to the Root OU. Every account, existing and future, inherits it.
+
+Two variable validations keep this from getting into a bad state:
+
+- `enable_security_hub_cspm = true` requires `enable_security_hub_2 = true` (CSPM central
+  config is driven from the v2 delegated admin, so v2 has to be up first).
+- `enable_security_hub_cspm = true` requires `security_services.disable_securityhub = true`
+  or the whole `security_services` block absent — otherwise the legacy `security_hub.tf`
+  stack and the new resources in `security_hub_2.tf` would both try to own the same
+  `aws_securityhub_organization_configuration` singleton in AWS.
+
+Discover other standard ARNs (CIS, NIST SP 800-53, NIST SP 800-171, PCI DSS, AI, Resource
+Tagging, etc.) with, from the delegated admin account:
+
+```bash
+aws securityhub describe-standards --region <aggregation-region>
+```
+
+ARNs are region-scoped — the region in each ARN must match `aggregation_region`.
+
 ### `enable_threat_detection` — foundational GuardDuty
 
 Setting `enable_threat_detection = true` (default is `false`) turns on GuardDuty across
