@@ -87,21 +87,31 @@ Optional block for Security Hub 2.0 prerequisites. Omit the block to disable. Se
 
 ```hcl
 security_hub_configuration = {
-  enable_security_hub_2        = true
-  create_cost_estimation_role  = true   # default when block is present
-  create_org_delegation_policy = true   # default when block is present
-  enable_threat_detection      = true   # default when block is present
-  aggregation_region           = "us-east-1"
+  enable_security_hub_2                = true
+  enable_security_hub_for_all_accounts = true
+  enable_inspector_for_all_accounts    = true
+  create_cost_estimation_role          = true   # default when block is present
+  create_org_delegation_policy         = true   # default when block is present
+  enable_threat_detection              = true   # default when block is present
+  aggregation_region                   = "us-east-1"
 }
 ```
 
 | Field | Type | Default | Description |
 |-------|------|---------|-------------|
-| `enable_security_hub_2` | bool | `false` | Reserved for future Security Hub 2.0 config resources |
+| `enable_security_hub_2` | bool | `false` | Designate the security account as SH2 delegated admin, enable `aws_securityhub_account_v2` in the security + payer accounts, and create the cross-region aggregator |
+| `enable_security_hub_for_all_accounts` | bool | *absent* | Tri-state. `true` → attach `EnableSecurityHubV2` policy to Root. `false` → attach `DisableSecurityHubV2` policy to Root (needed to actually reverse enablement — the enable policy is one-shot). Absent → Root attachment is not managed by Org Kickstart |
+| `enable_inspector_for_all_accounts` | bool | *absent* | Tri-state. `true` → attach `EnableInspector` policy to Root. `false` → attach `DisableInspector` policy to Root. Absent → Root attachment is not managed by Org Kickstart |
 | `create_cost_estimation_role` | bool | `true` | Create `AwsSecurityHubCostEstimatorCrossAccountRole` in the payer account |
 | `create_org_delegation_policy` | bool | `true` | Create the Organizations resource policy for security account delegation |
 | `enable_threat_detection` | bool | `true` | Reserved for future threat detection configuration |
-| `aggregation_region` | string | `"us-east-1"` | Security Hub 2.0 aggregation region (future use) |
+| `aggregation_region` | string | `"us-east-1"` | Security Hub 2.0 aggregation region |
+
+Individual accounts can opt out by setting `security_hubv2_optout = true` or
+`inspector_optout = true` in their `accounts` map entry (both default to `false`). The
+matching pre-created disable policy is attached directly to each opted-out account,
+overriding any inherited Root-level enable policy for that account only. When the flag is
+`false` or omitted, Root inheritance takes its course.
 
 ### Log & Findings Buckets
 
@@ -170,6 +180,8 @@ accounts = {
     parent_ou_name        = "Workloads"           # OU name (or use parent_ou_id)
     monthly_budget_amount = 1000                  # optional, in USD
     delegated_admin       = ["service.amazonaws.com"]  # optional
+    security_hubv2_optout = false                 # optional, default false; true attaches DisableSecurityHubV2 to this account
+    inspector_optout      = false                 # optional, default false; true attaches DisableInspector to this account
 
     # Optional: override primary contact for this account
     primary_contact = {
