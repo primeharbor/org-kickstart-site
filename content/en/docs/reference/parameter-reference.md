@@ -92,8 +92,17 @@ security_hub_configuration = {
   enable_inspector_for_all_accounts    = true
   create_cost_estimation_role          = true   # default when block is present
   create_org_delegation_policy         = true   # default when block is present
-  enable_threat_detection              = true   # default when block is present
+  enable_threat_detection              = true   # foundational GuardDuty (default false)
   aggregation_region                   = "us-east-1"
+
+  threat_detection_features = {
+    enable_ebs_malware_scanning = true
+    enable_eks_protection       = true
+    enable_s3_protection        = true
+    enable_lambda_protection    = true
+    enable_rds_protection       = true
+    enable_runtime_monitoring   = true
+  }
 }
 ```
 
@@ -104,8 +113,17 @@ security_hub_configuration = {
 | `enable_inspector_for_all_accounts` | bool | *absent* | Tri-state. `true` → attach `EnableInspector` policy to Root. `false` → attach `DisableInspector` policy to Root. Absent → Root attachment is not managed by Org Kickstart |
 | `create_cost_estimation_role` | bool | `true` | Create `AwsSecurityHubCostEstimatorCrossAccountRole` in the payer account |
 | `create_org_delegation_policy` | bool | `true` | Create the Organizations resource policy for security account delegation |
-| `enable_threat_detection` | bool | `true` | Reserved for future threat detection configuration |
+| `enable_threat_detection` | bool | `false` | Foundational GuardDuty: per-region on the security account, creates `aws_guardduty_detector`, `aws_guardduty_organization_admin_account` (from payer), and `aws_guardduty_organization_configuration` with `auto_enable_organization_members = "ALL"`. Requires `security_services.disable_guardduty = true` to avoid a conflict with the deprecated `modules/security_services/guardduty.tf`. See note on existing-account enrollment below |
+| `threat_detection_features` | object | `{}` | Per-feature toggles for extended GuardDuty. Each `enable_*` = `true` creates one `aws_guardduty_organization_configuration_feature` resource per enabled region with `auto_enable = "ALL"`. Fields: `enable_ebs_malware_scanning`, `enable_eks_protection`, `enable_s3_protection`, `enable_lambda_protection`, `enable_rds_protection`, `enable_runtime_monitoring`, `enable_eks_runtime_monitoring` (legacy), `enable_ai_analyst` (preview). All default to `false` |
 | `aggregation_region` | string | `"us-east-1"` | Security Hub 2.0 aggregation region |
+
+**Enrolling existing accounts as GD members** — `auto_enable_organization_members = "ALL"`
+only fires for future accounts joining the org; existing accounts have to be enrolled
+once explicitly via `CreateMembers`. Run
+[`examples/local-deploy/scripts/enable_existing_guardduty_accounts.sh`](https://github.com/primeharbor/org-kickstart/blob/latest/examples/local-deploy/scripts/enable_existing_guardduty_accounts.sh)
+from the payer after a fresh setup or wipe-and-restore. Safe to re-run. Not needed on
+subsequent applies. See [Security Hub 2.0](../../security-hub-2/#enrolling-existing-accounts-as-guardduty-members)
+for the full explanation.
 
 Individual accounts can opt out by setting `security_hubv2_optout = true` or
 `inspector_optout = true` in their `accounts` map entry (both default to `false`). The

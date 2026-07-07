@@ -22,11 +22,12 @@ the block entirely to skip all Security Hub 2.0 setup.
 | `enable_inspector_for_all_accounts` | See [One-shot policies](#one-shot-policies-and-the-tri-state-flags) below | `null` (absent) |
 | `create_cost_estimation_role` | `AwsSecurityHubCostEstimatorCrossAccountRole` IAM role in the management account | `true` |
 | `create_org_delegation_policy` | AWS Organizations resource policy granting the security account org-level delegation | `true` |
-| `enable_threat_detection` | *(reserved for future use)* | `true` |
+| `enable_threat_detection` | Foundational GuardDuty: detector + delegated-admin registration + org auto-enroll config, per region on the security account | `false` |
+| `threat_detection_features` | Sub-object of per-feature toggles for extended GuardDuty (S3 Protection, EKS audit logs, EBS malware scanning, RDS login events, Lambda protection, Runtime Monitoring). Each `enable_*` flag creates one `aws_guardduty_organization_configuration_feature` per enabled region with `auto_enable = "ALL"`. All fields default to `false` | `{}` |
 | `aggregation_region` | Home region for the aggregator | `"us-east-1"` |
 
-`enable_security_hub_2` defaults to `false` — you must explicitly opt in.
-The `create_*` and `enable_threat_detection` flags default to `true` when the block is present.
+`enable_security_hub_2` and `enable_threat_detection` default to `false` — you must
+explicitly opt in. The `create_*` flags default to `true` when the block is present.
 
 ## One-shot policies and the tri-state flags
 
@@ -70,8 +71,67 @@ security_hub_configuration = {
   create_org_delegation_policy         = true
   enable_threat_detection              = true
   aggregation_region                   = "us-east-1"
+
+  threat_detection_features = {
+    enable_ebs_malware_scanning = true
+    enable_eks_protection       = true
+    enable_s3_protection        = true
+    enable_lambda_protection    = true
+    enable_rds_protection       = true
+    enable_runtime_monitoring   = true
+    # enable_eks_runtime_monitoring = true  # legacy — being deprecated in favor of RUNTIME_MONITORING
+    # enable_ai_analyst             = true  # preview
+  }
 }
 ```
+
+`threat_detection_features` fields default to `false`, so absent = not managed. Each
+`enable_*` flag set to `true` creates one `aws_guardduty_organization_configuration_feature`
+resource per enabled region with `auto_enable = "ALL"`.
+
+**Constraint:** `enable_threat_detection = true` requires
+`security_services.disable_guardduty = true` (or the whole `security_services` block to
+be absent). Otherwise the deprecated `modules/security_services/guardduty.tf` and the
+new resources in `security_hub_2.tf` would both try to manage GuardDuty at the same time
+and fight each other on every apply. A validation on the variable enforces this at plan
+time.
+
+## Enrolling existing accounts as GuardDuty members
+
+`auto_enable_organization_members = "ALL"` in `aws_guardduty_organization_configuration`
+is documented as enrolling every existing org account plus every future one. In practice
+it only fires for future accounts. Existing accounts that were never members (or that
+were explicitly disassociated via `DeleteMembers` — including the ones cleaned up by the
+`wipe_sechub_v2.py` / `wipe_sechub_cspm.py` scripts) stay unenrolled indefinitely.
+
+The one-time fix is an explicit `CreateMembers` API call from the delegated admin for
+each existing account in each region. Ship this as a script rather than Terraform
+because per-account-per-region `aws_guardduty_member` resources don't scale to orgs
+with hundreds of accounts.
+
+Run once after a fresh setup or after any wipe-and-restore:
+
+```bash
+# From the payer account with default credentials configured
+$ examples/local-deploy/scripts/enable_existing_guardduty_accounts.sh
+```
+
+The script:
+
+1. Discovers the GD delegated admin via `list-organization-admin-accounts` (from the payer).
+2. Enumerates every ACTIVE non-admin org account.
+3. Assumes `OrganizationAccountAccessRole` into the delegated admin.
+4. For every enabled region, calls `CreateMembers` with the account list (batched in
+   groups of 50 to fit the API limit).
+
+Safe to re-run: accounts already enrolled come back in `UnprocessedAccounts` with an
+"already a member" message, logged as warnings but not treated as failures.
+
+Once every account has been enrolled once, `auto_enable_organization_members = "ALL"`
+handles the ongoing maintenance — new accounts joining the org get detectors
+automatically, and any features you turn on in `threat_detection_features` propagate to
+them without another manual step. This one-shot is a fresh-setup / post-wipe action, not
+part of steady-state operation.
 
 ## Per-account opt-out
 

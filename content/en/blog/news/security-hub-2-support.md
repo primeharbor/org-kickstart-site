@@ -20,6 +20,19 @@ block. Full docs are on the [Security Hub 2.0 page](/docs/security-hub-2/) — t
 the "why did we build it this way" summary, plus the gotchas we've collected while shipping
 it against a real org (fooli-media).
 
+## Cost implications (TODO: draw the rest of the owl)
+
+Security Hub 2.0's pricing model shifts the economics of running GuardDuty, Inspector,
+and other detection services versus buying them independently. In almost every
+non-trivial org, SH v2's unified pricing works out cheaper than paying for the
+underlying services separately — which is why the Org Kickstart opinionated defaults
+now route GuardDuty and Inspector enablement through SH v2 rather than the standalone
+paths in `modules/security_services/`.
+
+*This section still needs the actual numbers with worked examples for a small org, a
+mid-sized org, and a large org, plus a note on where the crossover point sits and what
+line items on the AWS bill move around. Will be fleshed out before merge.*
+
 ## What it configures
 
 When you set `enable_security_hub_2 = true` we:
@@ -36,6 +49,89 @@ When you set `enable_security_hub_2 = true` we:
 Two more flags — `enable_security_hub_for_all_accounts` and
 `enable_inspector_for_all_accounts` — control the org policies that actually turn the
 services on in every member account. Those are the interesting ones.
+
+### `enable_threat_detection` — foundational GuardDuty
+
+Setting `enable_threat_detection = true` (default is `false`) turns on GuardDuty across
+the org. Per region on the security account, Org Kickstart creates:
+
+- `aws_guardduty_detector` — the delegated admin's local hub.
+- `aws_guardduty_organization_admin_account` — designates the security account as the
+  GuardDuty delegated admin from the payer.
+- `aws_guardduty_organization_configuration` with `auto_enable_organization_members = "ALL"`,
+  which per the AWS docs enables GuardDuty for "all current and future member accounts."
+  In practice only the "future" half of that promise actually fires — see below.
+
+Plus, when `threat_detection_features.enable_*` is set to `true`, one
+`aws_guardduty_organization_configuration_feature` per (feature × region) with
+`auto_enable = "ALL"`. Currently supported features (lowercase snake_case in tfvars,
+mapped internally to AWS's UPPER_SNAKE_CASE feature names):
+
+- `enable_ebs_malware_scanning` → `EBS_MALWARE_PROTECTION`
+- `enable_eks_protection` → `EKS_AUDIT_LOGS`
+- `enable_s3_protection` → `S3_DATA_EVENTS`
+- `enable_lambda_protection` → `LAMBDA_NETWORK_LOGS`
+- `enable_rds_protection` → `RDS_LOGIN_EVENTS`
+- `enable_runtime_monitoring` → `RUNTIME_MONITORING`
+
+The SH v2 console offers a similarly named "deployment" workflow for enabling GuardDuty,
+but it explicitly warns:
+
+> This is a one-time enablement and will not turn on the capability for future accounts
+> or organizational units added to your organization.
+
+Which is infuriating. Auto-enroll for future accounts is what most operators actually
+want, and it's what Org Kickstart configures. Note also: `modules/security_services/guardduty.tf`
+still exists and is functionally equivalent, but it's now considered deprecated — it was
+a pre-provider-6 workaround for multi-region resources that the AWS provider now handles
+natively via the `region` argument. New GuardDuty work goes in `security_hub_2.tf`; the
+module stays in place so we don't churn existing users, but references to it in tfvars
+should be removed.
+
+#### One-shot enrollment for existing accounts
+
+Here's the trap. `auto_enable_organization_members = "ALL"` in
+`aws_guardduty_organization_configuration` reads like it will enroll every existing
+org account plus every future one. Empirically, it does **not**. `AutoEnable = ALL`
+takes effect for future accounts joining the org after the setting lands, but existing
+accounts that were never members (or were previously disassociated via
+`DeleteMembers` — which is what our SH v1 / GD wipe scripts do) stay as "Not a member"
+in the console, with no detectors, forever. There's no console button that fixes this,
+and no re-application of the Terraform will trigger it.
+
+The fix is an explicit `CreateMembers` API call from the delegated admin for each
+existing account in each region. Ship this as a one-shot script rather than as
+Terraform resources because per-account-per-region `aws_guardduty_member` resources
+don't scale to orgs with hundreds of accounts. The helper lives at
+`examples/local-deploy/scripts/enable_existing_guardduty_accounts.sh` in the module repo:
+
+```bash
+$ /path/to/org-kickstart/examples/local-deploy/scripts/enable_existing_guardduty_accounts.sh
+13:21:14 [INFO]  Running as payer: 540147993428
+13:21:14 [INFO]  GD delegated admin: 352894534996
+13:21:15 [INFO]  Enabled regions (17): ap-south-1 eu-north-1 ... us-west-2
+13:21:15 [INFO]  Accounts to enroll: 12
+...
+13:21:45 [INFO]  Enrolled     : 204
+13:21:45 [INFO]  Unprocessed  : 0
+```
+
+What it does: from the payer, discover the GD delegated admin, enumerate every ACTIVE
+non-admin org account, assume `OrganizationAccountAccessRole` into the admin, and call
+`CreateMembers` in every enabled region. Batches of 50 to fit the API limit. Safe to
+re-run: already-enrolled accounts come back in `UnprocessedAccounts` with
+"already a member" and are logged as warnings, not failures.
+
+Once every account has been enrolled once, `AutoEnable = ALL` handles the ongoing
+maintenance — new accounts joining the org get their detectors created automatically,
+and any features you turn on in `threat_detection_features` propagate to them without
+another manual step.
+
+This is why the script lives under `examples/local-deploy/scripts/` (an operator tool
+you run once per fresh setup or per wipe-and-restore) rather than as a Terraform
+resource inside the module. Making it Terraform-managed would look tidier but would
+also mean an `aws_guardduty_member` resource per account per region per feature, which
+starts to matter around 100 accounts and becomes untenable in the thousands.
 
 ## Gotcha #1: `SECURITYHUB_POLICY` / `INSPECTOR_POLICY` are one-shot
 
@@ -260,12 +356,17 @@ APIs have some sharp edges around eventual consistency and org policy propagatio
   security account in every region.
 - `aws_securityhub_account_v2.payer_account` — SH v2 enabled in the payer.
 
-**Phase 3 — Org-level SH v2 setup.** Both wait for Phase 2 to finish:
+**Phase 3 — Org-level SH v2 setup + foundational threat detection.** All wait for
+Phase 2 to finish:
 
 - `aws_securityhub_organization_admin_account.securityhub_v2` — designates the security
   account as the SH v2 delegated administrator.
 - `aws_securityhub_aggregator_v2.security_account` — cross-region finding aggregator in
   the security account.
+- When `enable_threat_detection = true`, the GuardDuty per-region chain also lands here:
+  `aws_guardduty_detector.security_account[<region>]` → `aws_guardduty_organization_admin_account.security_account[<region>]`
+  → `aws_guardduty_organization_configuration.security_account[<region>]`. That last
+  resource is the one Phase 5 waits for.
 
 **Phase 4 — Per-account opt-outs.** After all the SH v2 infrastructure is in place, any
 `aws_organizations_policy_attachment.securityhub_disable_account["<key>"]` (from
