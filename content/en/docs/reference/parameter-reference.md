@@ -138,11 +138,14 @@ from the payer after a fresh setup or wipe-and-restore. Safe to re-run. Not need
 subsequent applies. See [Security Hub 2.0](../../security-hub-2/#enrolling-existing-accounts-as-guardduty-members)
 for the full explanation.
 
-Individual accounts can opt out by setting `security_hubv2_optout = true` or
-`inspector_optout = true` in their `accounts` map entry (both default to `false`). The
-matching pre-created disable policy is attached directly to each opted-out account,
-overriding any inherited Root-level enable policy for that account only. When the flag is
-`false` or omitted, Root inheritance takes its course.
+Individual accounts can opt out by setting `security_hubv2_optout = true`,
+`security_hub_cspm_optout = true`, or `inspector_optout = true` in their `accounts` map
+entry (all three default to `false`). The matching pre-created policy is attached
+directly to each opted-out account, overriding any inherited Root-level policy for that
+account only. When the flag is `false` or omitted, Root inheritance takes its course.
+Note that Security Hub v2 enablement and CSPM standards are separately-governed per
+account — disabling SH v2 does **not** stop CSPM standards from running, so use
+`security_hub_cspm_optout` (or both) if the goal is "no findings from this account."
 
 ### Log & Findings Buckets
 
@@ -211,8 +214,9 @@ accounts = {
     parent_ou_name        = "Workloads"           # OU name (or use parent_ou_id)
     monthly_budget_amount = 1000                  # optional, in USD
     delegated_admin       = ["service.amazonaws.com"]  # optional
-    security_hubv2_optout = false                 # optional, default false; true attaches DisableSecurityHubV2 to this account
-    inspector_optout      = false                 # optional, default false; true attaches DisableInspector to this account
+    security_hubv2_optout    = false              # optional, default false; true attaches DisableSecurityHubV2 to this account
+    security_hub_cspm_optout = false              # optional, default false; true attaches org_kickstart_no_standards (empty enabled_standard_arns) to this account
+    inspector_optout         = false              # optional, default false; true attaches DisableInspector to this account
 
     # Optional: override primary contact for this account
     primary_contact = {
