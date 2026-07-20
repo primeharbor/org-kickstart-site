@@ -90,6 +90,7 @@ security_hub_configuration = {
   enable_security_hub_2                = true
   enable_security_hub_for_all_accounts = true
   enable_inspector_for_all_accounts    = true
+  enable_inspector_lambda_code_scanning = false   # opt in to Lambda code scanning (billed separately)
   create_cost_estimation_role          = true   # default when block is present
   create_org_delegation_policy         = true   # default when block is present
   enable_threat_detection              = true   # foundational GuardDuty (default false)
@@ -116,6 +117,7 @@ security_hub_configuration = {
 | `enable_security_hub_2` | bool | `false` | Designate the security account as SH2 delegated admin, enable `aws_securityhub_account_v2` in the security + payer accounts, and create the cross-region aggregator |
 | `enable_security_hub_for_all_accounts` | bool | *absent* | Tri-state. `true` → attach `EnableSecurityHubV2` policy to Root. `false` → attach `DisableSecurityHubV2` policy to Root (needed to actually reverse enablement — the enable policy is one-shot). Absent → Root attachment is not managed by Org Kickstart |
 | `enable_inspector_for_all_accounts` | bool | *absent* | Tri-state. `true` → attach `EnableInspector` policy to Root. `false` → attach `DisableInspector` policy to Root. Absent → Root attachment is not managed by Org Kickstart |
+| `enable_inspector_lambda_code_scanning` | bool | `false` | Whether the `EnableInspector` policy turns on Amazon Inspector Lambda *code* scanning (source-code CVE scans, billed separately from Lambda standard/dependency scanning). Defaults off to avoid quiet cost creep. Lambda standard scanning stays on regardless. Only meaningful when `enable_inspector_for_all_accounts = true` |
 | `create_cost_estimation_role` | bool | `true` | Create `AwsSecurityHubCostEstimatorCrossAccountRole` in the payer account |
 | `create_org_delegation_policy` | bool | `true` | Create the Organizations resource policy for security account delegation |
 | `enable_threat_detection` | bool | `false` | Foundational GuardDuty: per-region on the security account, creates `aws_guardduty_detector`, `aws_guardduty_organization_admin_account` (from payer), and `aws_guardduty_organization_configuration` with `auto_enable_organization_members = "ALL"`. Requires `security_services.disable_guardduty = true` to avoid a conflict with the deprecated `modules/security_services/guardduty.tf`. See note on existing-account enrollment below |
