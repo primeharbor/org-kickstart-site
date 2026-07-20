@@ -109,6 +109,9 @@ security_hub_configuration = {
   security_hub_cspm_enabled_standard_arns = [
     "arn:aws:securityhub:us-east-1::standards/aws-foundational-security-best-practices/v/1.0.0",
   ]
+  security_hub_cspm_disabled_control_identifiers = [
+    "SSM.7",   # example — opt individual controls out across every enabled standard
+  ]
 }
 ```
 
@@ -125,6 +128,7 @@ security_hub_configuration = {
 | `aggregation_region` | string | `"us-east-1"` | Security Hub 2.0 aggregation region |
 | `enable_security_hub_cspm` | bool | `false` | Opt in to Security Hub CSPM (Cloud Security Posture Management) driven from the v2 delegated admin: creates `aws_securityhub_finding_aggregator` (`ALL_REGIONS` — required by AWS Central Configuration, distinct from `aws_securityhub_aggregator_v2`), `aws_securityhub_organization_configuration` (`CENTRAL` mode), a configuration policy named `org_kickstart_standards`, and attaches it to the Root OU. Requires `enable_security_hub_2 = true` and `security_services.disable_securityhub = true` (variable validations enforce both). Discover standard ARNs with `aws securityhub describe-standards`. See [Security Hub 2.0 → Enabling Security Hub CSPM standards](../../security-hub-2/#enabling-security-hub-cspm-standards) |
 | `security_hub_cspm_enabled_standard_arns` | list(string) | `[]` | Standard ARNs carried by the `org_kickstart_standards` configuration policy. Region-scoped ARNs — the region in the ARN must match `aggregation_region`. AWS recommends including the FSBP ARN: `arn:aws:securityhub:<aggregation-region>::standards/aws-foundational-security-best-practices/v/1.0.0`. Ignored when `enable_security_hub_cspm = false` |
+| `security_hub_cspm_disabled_control_identifiers` | list(string) | `[]` | Individual control identifiers to opt out of within the enabled standards (e.g. `["SSM.7", "IAM.6"]`). Wired into the `org_kickstart_standards` policy's `security_controls_configuration.disabled_control_identifiers`. Discover IDs with `aws securityhub list-security-controls --region <aggregation-region>`. Ignored when `enable_security_hub_cspm = false` |
 
 **Enrolling existing accounts as GD members** — `auto_enable_organization_members = "ALL"`
 only fires for future accounts joining the org; existing accounts have to be enrolled
