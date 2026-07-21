@@ -5,12 +5,93 @@ weight: 6
 ---
 
 AWS Security Hub 2.0 is the redesigned version of Security Hub with improved org-wide
-management, centralized policy controls, and a built-in cost estimator. Org Kickstart
-configures the delegated admin, aggregator, cross-account cost estimator role, and the
-`SECURITYHUB_POLICY` / `INSPECTOR_POLICY` AWS Organizations policies that push service
-enablement to every account in your org — including new accounts as they join.
+management, centralized policy controls, and a built-in cost estimator. It has an improved and generally discounted pricing model, and will be the org-kickstart preferred method going forward.
 
-## What Org Kickstart configures
+Org Kickstart configures:
+* Security Hub 2.0 with the security account as the delegated admin
+* Regional Aggregation
+* The IAM Role required for Security Hub Cost Estimation via the console
+* The creation of Security Hub and Inspector Organizational Policies to manage these two services
+* The Organizations Resource Policy needed to configure the Security Hub and Inspector Organizational Policies from the Delegated Admin (the security) Account
+* *Vulnerability Management* with Amazon Inspector, via the Organizational Policy
+* *Threat Detection* with Amazon GuardDuty
+  * Configure Delegated Administrator to the Security Account
+  * Configure the Detector in every enabled region
+  * Configure all new AWS accounts to be members in each region
+  * Configures the GuardDuty additional services specified in `threat_detection_features`
+* *Posture management* with Security Hub CSPM (v1)
+  * Configures the regional aggregation
+  * Configures the Centralized Configuration
+  * Enables the specified Security Hub CSPM Standards
+
+
+## Configuration
+
+Add the `security_hub_configuration` block inside your `organization` object:
+
+```hcl
+security_hub_configuration = {
+  enable_security_hub_2                = true
+  enable_security_hub_for_all_accounts = true
+  enable_inspector_for_all_accounts    = true
+  # Amazon Inspector Lambda code scanning is billed separately from standard scanning.
+  # Default is false — flip to true to opt in.
+  enable_inspector_lambda_code_scanning = false
+  create_cost_estimation_role          = true
+  create_org_delegation_policy         = true
+  enable_threat_detection              = true
+  aggregation_region                   = "us-east-1"
+
+  threat_detection_features = {
+    enable_ebs_malware_scanning = true
+    enable_eks_protection       = true
+    enable_s3_protection        = true
+    enable_lambda_protection    = true
+    enable_rds_protection       = true
+    enable_runtime_monitoring   = true
+    # enable_eks_runtime_monitoring = true  # legacy — being deprecated in favor of RUNTIME_MONITORING
+    # enable_ai_analyst             = true  # preview
+  }
+
+  enable_security_hub_cspm = true
+  security_hub_cspm_enabled_standard_arns = [
+    "arn:aws:securityhub:us-east-1::standards/aws-foundational-security-best-practices/v/1.0.0",
+  ]
+  # Opt individual controls out of every enabled standard. Discover IDs with
+  # `aws securityhub list-security-controls --region <aggregation-region>`.
+  security_hub_cspm_disabled_control_identifiers = [
+    # "SSM.7",
+  ]
+}
+```
+
+The `threat_detection_features` fields default to `false`, so if that variable is absent that means threat detection is not managed. Each
+`enable_*` flag set to `true` creates one `aws_guardduty_organization_configuration_feature`
+resource per enabled region with `auto_enable = "ALL"`.
+
+The `security_hub_cspm_enabled_standard_arns` is ignored when `enable_security_hub_cspm = false`.
+The region in each ARN must match `aggregation_region`. You can discover other standard ARNs with
+`aws securityhub describe-standards --region <aggregation-region>` from the delegated admin
+account. See [Enabling Security Hub CSPM standards](#enabling-security-hub-cspm-standards)
+below for the full details.
+
+**Constraint:** `enable_threat_detection = true` requires
+`security_services.disable_guardduty = true` (or the whole `security_services` block to
+be absent). Otherwise the deprecated `modules/security_services/guardduty.tf` and the
+new resources in `security_hub_2.tf` would both try to manage GuardDuty at the same time
+and fight each other on every apply. A validation on the variable enforces this at plan
+time.
+
+**Constraint:** `enable_security_hub_cspm = true` requires `enable_security_hub_2 = true`
+(CSPM central configuration is driven from the v2 delegated admin) *and*
+`security_services.disable_securityhub = true` (or the whole `security_services` block
+to be absent) so the legacy `security_hub.tf` stack does not collide with the new CSPM
+resources on the `aws_securityhub_organization_configuration` singleton. Both are
+enforced by variable validations at plan time.
+
+
+
+### What Org Kickstart configures
 
 Everything below is driven by the `security_hub_configuration` block in your tfvars. Omit
 the block entirely to skip all Security Hub 2.0 setup.
@@ -18,16 +99,21 @@ the block entirely to skip all Security Hub 2.0 setup.
 | Sub-flag | What gets created | Default |
 |----------|-------------------|---------|
 | `enable_security_hub_2` | Delegated admin (`aws_securityhub_organization_admin_account`), `aws_securityhub_account_v2` in the security + payer accounts, and `aws_securityhub_aggregator_v2` in the security account | `false` |
-| `enable_security_hub_for_all_accounts` | See [One-shot policies](#one-shot-policies-and-the-tri-state-flags) below | `null` (absent) |
-| `enable_inspector_for_all_accounts` | See [One-shot policies](#one-shot-policies-and-the-tri-state-flags) below | `null` (absent) |
+| `enable_security_hub_for_all_accounts` | Applies a SECURITYHUB_POKICY to the root OU to enable Security Hub v2. See [One-shot policies](#one-shot-policies-and-the-tri-state-flags) below | `null` (absent) |
+| `enable_inspector_for_all_accounts` |  Applies a INSPECTOR_POKICY to the root OU to enable Amazon Inspector. See [One-shot policies](#one-shot-policies-and-the-tri-state-flags) below | `null` (absent) |
+| `enable_inspector_lambda_code_scanning` | Whether the `EnableInspector` policy activates Amazon Inspector **Lambda code scanning** (source-code CVE scans — billed separately from Lambda standard/dependency scanning). Only meaningful when `enable_inspector_for_all_accounts = true`. When false, the policy explicitly disables `lambda_code_scanning` in ALL_SUPPORTED regions; Lambda standard scanning stays on either way | `false` |
 | `create_cost_estimation_role` | `AwsSecurityHubCostEstimatorCrossAccountRole` IAM role in the management account | `true` |
 | `create_org_delegation_policy` | AWS Organizations resource policy granting the security account org-level delegation | `true` |
 | `enable_threat_detection` | Foundational GuardDuty: detector + delegated-admin registration + org auto-enroll config, per region on the security account | `false` |
 | `threat_detection_features` | Sub-object of per-feature toggles for extended GuardDuty (S3 Protection, EKS audit logs, EBS malware scanning, RDS login events, Lambda protection, Runtime Monitoring). Each `enable_*` flag creates one `aws_guardduty_organization_configuration_feature` per enabled region with `auto_enable = "ALL"`. All fields default to `false` | `{}` |
 | `aggregation_region` | Home region for the aggregator | `"us-east-1"` |
+| `enable_security_hub_cspm` | Security Hub CSPM (Cloud Security Posture Management) driven from the v2 delegated admin: creates `aws_securityhub_finding_aggregator` (v1-style, required by Central Configuration), `aws_securityhub_organization_configuration` (`CENTRAL` mode), `aws_securityhub_configuration_policy.org_kickstart_standards`, and the Root OU association. See [Enabling Security Hub CSPM standards](#enabling-security-hub-cspm-standards) below | `false` |
+| `security_hub_cspm_enabled_standard_arns` | List of standard ARNs enabled by the `org_kickstart_standards` configuration policy. AWS recommends including the AWS Foundational Security Best Practices ARN. Region in each ARN must match `aggregation_region`. Discover with `aws securityhub describe-standards` | `[]` |
+| `security_hub_cspm_disabled_control_identifiers` | List of individual control identifiers (`IAM.6`, `EC2.9`, `SSM.7`, etc.) to opt out of within the enabled standards. Wired into the `org_kickstart_standards` policy's `security_controls_configuration.disabled_control_identifiers`. Discover with `aws securityhub list-security-controls` | `[]` |
 
-`enable_security_hub_2` and `enable_threat_detection` default to `false` — you must
-explicitly opt in. The `create_*` flags default to `true` when the block is present.
+`enable_security_hub_2`, `enable_threat_detection`, and `enable_security_hub_cspm`
+default to `false` — you must explicitly opt in. The `create_*` flags default to `true`
+when the block is present.
 
 ## One-shot policies and the tri-state flags
 
@@ -58,43 +144,57 @@ Setting a flag from `true` to `false` swaps the attached policy, which is what y
 actually reverse the service. Setting it from `true` to *absent* just removes Org
 Kickstart's opinion — accounts stay enabled from the last time the enable policy ran.
 
-## Configuration
+## Customizing Amazon Inspector scan types
 
-Add the `security_hub_configuration` block inside your `organization` object:
+When `enable_inspector_for_all_accounts = true`, the `EnableInspector` `INSPECTOR_POLICY`
+activates the following scan types in **ALL_SUPPORTED** regions:
 
-```hcl
-security_hub_configuration = {
-  enable_security_hub_2                = true
-  enable_security_hub_for_all_accounts = true
-  enable_inspector_for_all_accounts    = true
-  create_cost_estimation_role          = true
-  create_org_delegation_policy         = true
-  enable_threat_detection              = true
-  aggregation_region                   = "us-east-1"
+| Scan type | On/off | Controlled by |
+|-----------|--------|---------------|
+| EC2 scanning | on | `enable_inspector_for_all_accounts` |
+| ECR scanning | on | `enable_inspector_for_all_accounts` |
+| Code repository scanning | on | `enable_inspector_for_all_accounts` |
+| Lambda **standard** scanning (dependency CVEs) | on | `enable_inspector_for_all_accounts` |
+| Lambda **code** scanning (source-code CVEs) | *off by default* | `enable_inspector_lambda_code_scanning` |
 
-  threat_detection_features = {
-    enable_ebs_malware_scanning = true
-    enable_eks_protection       = true
-    enable_s3_protection        = true
-    enable_lambda_protection    = true
-    enable_rds_protection       = true
-    enable_runtime_monitoring   = true
-    # enable_eks_runtime_monitoring = true  # legacy — being deprecated in favor of RUNTIME_MONITORING
-    # enable_ai_analyst             = true  # preview
+Lambda code scanning is [billed separately](https://aws.amazon.com/inspector/pricing/) from
+Lambda standard (dependency) scanning, so Org Kickstart defaults it to off to avoid quiet
+cost creep. Set `enable_inspector_lambda_code_scanning = true` in
+`security_hub_configuration` to activate it — the sample above shows both patterns. When
+the flag is `false`, the `EnableInspector` policy sets
+`lambda_code_scanning.disable_in_regions = ["ALL_SUPPORTED"]` so the scan type is
+affirmatively off org-wide, not just "not enabled."
+
+### Overriding at a specific OU or account
+
+The `EnableInspector` policy uses the `@@append` inheritance operator with
+`@@operators_allowed_for_child_policies = ["@@all"]` on every node, so you can attach
+your own `INSPECTOR_POLICY` at any OU or individual account to enable, disable, or
+region-scope any of the five scan types without editing the module. AWS's docs describe
+the [full syntax](https://docs.aws.amazon.com/organizations/latest/userguide/orgs_manage_policies_inspector_syntax.html);
+the minimum policy body to turn Lambda code scanning back on in one OU (given the module's
+default-off) looks like:
+
+```json
+{
+  "inspector": {
+    "enablement": {
+      "lambda_standard_scanning": {
+        "lambda_code_scanning": {
+          "enable_in_regions":  { "@@assign": ["ALL_SUPPORTED"] },
+          "disable_in_regions": { "@@assign": [] }
+        }
+      }
+    }
   }
 }
 ```
 
-`threat_detection_features` fields default to `false`, so absent = not managed. Each
-`enable_*` flag set to `true` creates one `aws_guardduty_organization_configuration_feature`
-resource per enabled region with `auto_enable = "ALL"`.
+Attach that to the OU with `aws_organizations_policy` +
+`aws_organizations_policy_attachment` (or via `aws organizations attach-policy` on the CLI).
+The child's `@@assign` replaces the parent's `@@append` list for `lambda_code_scanning`
+only, and the other scan types keep inheriting from the module's Root policy.
 
-**Constraint:** `enable_threat_detection = true` requires
-`security_services.disable_guardduty = true` (or the whole `security_services` block to
-be absent). Otherwise the deprecated `modules/security_services/guardduty.tf` and the
-new resources in `security_hub_2.tf` would both try to manage GuardDuty at the same time
-and fight each other on every apply. A validation on the variable enforces this at plan
-time.
 
 ## Enrolling existing accounts as GuardDuty members
 
@@ -135,44 +235,67 @@ part of steady-state operation.
 
 ## Per-account opt-out
 
-Set `security_hubv2_optout = true` or `inspector_optout = true` on any account in your
-`accounts` map to attach the disable policy directly to that account:
+Set `security_hubv2_optout`, `security_hub_cspm_optout`, or `inspector_optout` to `true`
+on any account in your `accounts` map to attach the corresponding disable/no-standards
+policy directly to that account:
 
 ```hcl
 accounts = {
   dev = {
-    account_name          = "my-dev-account"
-    account_email         = "aws+dev@example.com"
-    parent_ou_name        = "Workloads"
-    security_hubv2_optout = true   # attach DisableSecurityHubV2 directly to this account
-    inspector_optout      = true   # attach DisableInspector directly to this account
+    account_name             = "my-dev-account"
+    account_email            = "aws+dev@example.com"
+    parent_ou_name           = "Workloads"
+    security_hubv2_optout    = true   # attach DisableSecurityHubV2 directly to this account
+    security_hub_cspm_optout = true   # attach org_kickstart_no_standards directly to this account
+    inspector_optout         = true   # attach DisableInspector directly to this account
   }
 }
 ```
 
-Both flags default to `false`. When `false` or omitted, Org Kickstart does nothing for
-that account — inheritance from the Root attachment (if any) takes its course.
+All three flags default to `false`. When `false` or omitted, Org Kickstart does nothing
+for that account — inheritance from the Root attachment (if any) takes its course.
 
-When set to `true`, the pre-created disable policy is attached directly to the account:
+The three flags cover **three independent per-account states** — Security Hub v2
+enablement, CSPM configuration, and Inspector enablement — because AWS treats them as
+independent. Setting `security_hubv2_optout = true` alone does **not** stop CSPM standards
+from running in that account (CSPM is governed by the configuration policy, not by SH v2
+enablement), so if your goal is "no findings from this account" you generally want both
+`security_hubv2_optout = true` and `security_hub_cspm_optout = true`.
 
-- If Root has the *enable* policy → the direct disable attachment overrides it via
-  `@@assign: ["ALL_SUPPORTED"]` in `disable_in_regions`, so this one account is disabled
-  while the rest of the org stays enabled.
-- If Root has the *disable* policy → the direct attachment is redundant but harmless.
-- If Root has nothing attached (flag absent) → the direct attachment explicitly disables
-  this one account without touching the rest of the org.
+**`security_hubv2_optout = true`** — attaches the pre-created `DisableSecurityHubV2`
+`SECURITYHUB_POLICY` (`disable_in_regions = ["ALL_SUPPORTED"]` via `@@assign`) directly to
+the account. The direct attachment overrides Root-level enable inheritance for just that
+account.
+
+**`security_hub_cspm_optout = true`** — attaches the pre-created
+`org_kickstart_no_standards` CSPM configuration policy directly to the account. That
+policy has `service_enabled = true` and an empty `enabled_standard_arns` list — Security
+Hub CSPM stays wired up, but no standards run and no CSPM control findings are generated
+for the account. The more-specific policy association supersedes the Root-level
+`org_kickstart_standards` inheritance. Only meaningful when
+`enable_security_hub_cspm = true`.
+
+**`inspector_optout = true`** — attaches the pre-created `DisableInspector`
+`INSPECTOR_POLICY` (all five scan types disabled in ALL_SUPPORTED regions) directly to
+the account.
+
+For all three, the semantics vs. Root are the same:
+
+- If Root has the *enable* policy → direct opt-out overrides it for this account, rest of
+  org stays enabled.
+- If Root has the *disable*/no-standards policy → direct attachment is redundant but
+  harmless.
+- If Root has nothing attached → direct attachment explicitly disables this one account
+  without touching the rest of the org.
 
 There is currently no symmetric per-account opt-in — an account cannot be selectively
 enabled while Root has the disable policy attached.
-
-Both per-account flags default to `true`, so accounts opt in unless explicitly excluded.
 
 ## The Cost Estimator Role
 
 `AwsSecurityHubCostEstimatorCrossAccountRole` allows the Security Hub 2.0 cost estimator in
 your security (delegated admin) account to read AWS Cost Explorer data from the management
-account. This gives you accurate org-wide cost projections in the Security Hub 2.0 console
-without switching accounts.
+account.
 
 | Attribute | Value |
 |-----------|-------|
@@ -205,11 +328,8 @@ it anyway when `create_org_delegation_policy = true` (the default) because:
 - The statement set is designed to be extended as additional services need org-level
   delegation.
 
-If you're 100% managing org policies from Terraform (or from another tool like
-[org-formation](https://github.com/org-formation/org-formation-cli) running in the
-management account), the delegation policy should not be needed. **This has not yet been
-empirically verified** — the AWS setup workflow always creates the resource policy, so
-skipping it is an untested path. If you try `create_org_delegation_policy = false` and hit
+If you're 100% managing org policies from Terraform running in the
+management account, the delegation policy should not be needed. If you try `create_org_delegation_policy = false` and hit
 a failure that traces back to a missing delegation permission, please open an issue.
 
 **Actions granted to the security account:**
@@ -227,10 +347,10 @@ The policy trusts the security account root principal
 > will replace it with the one defined here. Review existing policies before enabling this
 > flag.
 
-## Enabling Security Hub CSPM standards
+## Enabling Posture Management (Security Hub CSPM) standards
 
 Security Hub CSPM (Cloud Security Posture Management) is enabled and configured through the
-same `security_hub_configuration` block via a pair of fields:
+same `security_hub_configuration` block via three fields:
 
 ```hcl
 security_hub_configuration = {
@@ -240,10 +360,13 @@ security_hub_configuration = {
   security_hub_cspm_enabled_standard_arns = [
     "arn:aws:securityhub:us-east-1::standards/aws-foundational-security-best-practices/v/1.0.0",
   ]
+  security_hub_cspm_disabled_control_identifiers = [
+    "SSM.7",   # example: opt out of the SSM.7 control across every enabled standard
+  ]
 }
 ```
 
-When `enable_security_hub_cspm = true`, Org Kickstart creates four resources on the SH v2
+When `enable_security_hub_cspm = true`, Org Kickstart creates four resources in the
 delegated admin (the security account), in the `aggregation_region`:
 
 1. `aws_securityhub_finding_aggregator.securityhub_cspm` — the v1-style finding aggregator
@@ -295,3 +418,102 @@ Two variable validations enforce sane combinations:
   (or the `security_services` block to be absent). Otherwise the legacy `security_hub.tf`
   stack and the new CSPM resources in `security_hub_2.tf` would both try to manage
   `aws_securityhub_organization_configuration`, which is a per-account per-region singleton.
+
+### Disabling individual controls
+
+Some controls are too noisy or too low-value for your environment (a common example is
+`SSM.7` which is non-compliant in all regions by default). You can opt individual controls out of
+*every* enabled standard by listing their identifiers in
+`security_hub_cspm_disabled_control_identifiers`:
+
+```hcl
+security_hub_cspm_disabled_control_identifiers = [
+  "SSM.7", # SSM documents should have the block public sharing setting enabled
+  "IAM.6", # Hardware MFA should be enabled for the root user
+]
+```
+
+The list is passed straight through to the `org_kickstart_standards` configuration
+policy's `security_controls_configuration.disabled_control_identifiers`, which AWS
+Security Hub CSPM then propagates to every account under the Root OU association.
+
+Discover the exact identifiers (they use the `<Service>.<Number>` form, e.g. `IAM.6`,
+`EC2.9`, `SSM.7`) with, from the delegated admin account:
+
+```bash
+aws securityhub list-security-controls --region us-east-1
+```
+
+The output includes each control's `SecurityControlId` (what goes in this list),
+`Title`, and current `SecurityControlStatus`.
+
+**Scope note:** this disables the listed controls org-wide, across every account
+inheriting the Root OU association. There is currently no per-OU or per-account
+override plumbed through the module — for finer-grained control, attach an additional
+`aws_securityhub_configuration_policy_association` at a specific OU with your own
+`aws_securityhub_configuration_policy` (which supersedes the Root association for
+accounts within that OU).
+
+## Disabling Security Hub
+
+There are two paths for shutting Security Hub down, depending on whether you're
+temporarily pausing enablement or fully tearing down the whole stack.
+
+### Terraform-driven disable
+
+The **`SECURITYHUB_POLICY` and `INSPECTOR_POLICY` org policies are one-shot** — see
+[One-shot policies and the tri-state flags](#one-shot-policies-and-the-tri-state-flags)
+above. To actively disable a service org-wide, flip the corresponding flag from
+`true` to `false` (do **not** just remove the block — that leaves the service enabled):
+
+```hcl
+security_hub_configuration = {
+  enable_security_hub_2                = true
+  enable_security_hub_for_all_accounts = false   # attach DisableSecurityHubV2 at Root
+  enable_inspector_for_all_accounts    = false   # attach DisableInspector at Root
+  enable_threat_detection              = false   # stop managing GuardDuty
+  enable_security_hub_cspm             = false   # stop managing CSPM central config
+  # ...
+}
+```
+
+The disable policies propagate through AWS Organizations the same way the enable ones
+did. This is the safe, gradual approach — it doesn't touch the underlying Terraform
+resources yet, so you can flip back to `true` later without any state gymnastics.
+
+### The wipe scripts (`scripts/wipe_*.py`)
+
+If you want a **complete teardown** — for example, before removing
+`security_hub_configuration` from tfvars entirely, or to reset a test org — use the
+purpose-built helper scripts in `scripts/`. Each runs from the payer account with
+default credentials and assumes `OrganizationAccountAccessRole` into every member.
+
+| Script | What it tears down |
+|--------|--------------------|
+| [`scripts/wipe_sechub_v2.py`](https://github.com/primeharbor/org-kickstart/blob/latest/scripts/wipe_sechub_v2.py) | Security Hub V2 (unified). Discovers the v2 delegated admin per region, deletes every `aggregator_v2` on the admin, calls `DisableOrganizationAdminAccount(Feature=SecurityHubV2)` in every region, then per account × region deletes remaining aggregators and calls `DisableSecurityHubV2`. |
+| [`scripts/wipe_sechub_cspm.py`](https://github.com/primeharbor/org-kickstart/blob/latest/scripts/wipe_sechub_cspm.py) | Security Hub CSPM (v1). Full admin teardown flow (auto-enable off, disassociate + delete members, delete finding aggregator, remove delegated admin registration), then scrubs every account × region and calls `DisableSecurityHub`. |
+| [`scripts/wipe_guardduty.py`](https://github.com/primeharbor/org-kickstart/blob/latest/scripts/wipe_guardduty.py) | GuardDuty. Discovers the delegated admin, turns off `AutoEnableOrganizationMembers`, disassociates + deletes members, removes the delegated admin registration, then per account × region disables and deletes every detector. |
+
+Each script is:
+
+- **Idempotent** — safe to re-run. Already-clean regions log as no-ops.
+- **Payer-scoped** — the delegated admin is discovered dynamically via
+  `list_organization_admin_accounts`; no separate profile needed.
+- **Exit-coded** — exits `0` on full success, `1` if any operation failed. The log
+  identifies the failing account × region combinations.
+
+Typical full-teardown order:
+
+```bash
+$ python3 scripts/wipe_sechub_v2.py
+$ python3 scripts/wipe_sechub_cspm.py
+$ python3 scripts/wipe_guardduty.py
+```
+
+After the scripts finish, remove `security_hub_configuration` (and any related
+`security_services` entries) from tfvars and run `terraform apply` to clean up
+Terraform state.
+
+**These scripts are destructive.** They make live AWS API calls to disable services
+across every account in every region. Run them only on orgs where you actually want
+Security Hub / GuardDuty gone.
