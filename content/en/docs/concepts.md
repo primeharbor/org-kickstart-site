@@ -12,7 +12,7 @@ multi-provider pattern:
 - **Management (Payer) Account** — Where Terraform runs. Contains the Organization,
   OUs, SCPs, RCPs, Declarative Policies, CloudTrail, and SSO/Identity Center.
 - **Security Account** — A dedicated account that is Delegated Administrator for
-  GuardDuty, Macie, Inspector, Security Hub, CloudFormation StackSets, and optionally SSO.
+  GuardDuty, Inspector, Security Hub, CloudFormation StackSets, and optionally SSO.
 
 ## Required Organizational Units
 
@@ -39,13 +39,30 @@ All three are defined using the same Terraform structure and support `.tftpl` te
 
 ## Security Services
 
-Org Kickstart enables and configures the following security services across all default
-AWS regions and all accounts in the organization:
+Org Kickstart enables the following security services org-wide, with the Security Account
+as delegated administrator, through [`security_hub_configuration`](../security-hub-2/):
 
-- **GuardDuty** — Threat detection. Payer and Security account both run detectors.
-- **Security Hub** — Aggregated security findings. Security Account is delegated admin.
-- **Inspector** — Vulnerability management. Security Account is delegated admin.
-- **Macie** — S3 data security. Security Account is delegated admin.
+- **Security Hub 2.0** — Aggregated security findings, enabled via a `SECURITYHUB_POLICY`
+  organization policy.
+- **Inspector** — Vulnerability management, enabled via an `INSPECTOR_POLICY` organization
+  policy.
+- **GuardDuty** — Threat detection (`enable_threat_detection`), with
+  `auto_enable_organization_members = "ALL"`.
+
+### Why org-wide policies instead of per-region, per-account resources
+
+Earlier versions used a `security_services` module that was instantiated once per region
+and managed GuardDuty and Macie in each account. Every `terraform plan` had to make roughly
+*N API calls × regions × accounts*, which gets large fast: plans slowed down and ran into API
+throttling as the org grew.
+
+AWS now has better ways to do this. Organization policies and delegated-admin auto-enable
+let AWS fan the configuration out to every account and region, so Terraform only manages a
+handful of org-level resources. Org Kickstart is opinionated about using those, and the
+per-region module was removed. See [Migrating off the legacy security services module](../security-hub-2/#migrating-off-the-legacy-security-services-module).
+
+Macie is no longer managed by Org Kickstart (only the optional `macie_bucket_name` findings
+bucket remains).
 
 ## Audit Role
 

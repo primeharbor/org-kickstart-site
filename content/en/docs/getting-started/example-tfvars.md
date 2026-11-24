@@ -135,9 +135,7 @@ organization = {
 
   # Security Services
   security_services = {
-    disable_guardduty   = false
     disable_securityhub = false
-    disable_macie       = false
   }
 
   # CloudFormation stacks to deploy into the payer account.

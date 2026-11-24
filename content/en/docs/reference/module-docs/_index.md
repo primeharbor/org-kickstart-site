@@ -15,7 +15,7 @@ Run `make generate-module-docs` in the `org-kickstart-site/` directory to refres
 
 | Name | Version |
 |------|---------|
-| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.0, < 2.0 |
+| <a name="requirement_terraform"></a> [terraform](#requirement\_terraform) | >= 1.7, < 2.0 |
 | <a name="requirement_aws"></a> [aws](#requirement\_aws) | >= 6.27.0 |
 
 ## Providers
@@ -35,7 +35,6 @@ Run `make generate-module-docs` in the `org-kickstart-site/` directory to refres
 | <a name="module_declarative_policies"></a> [declarative\_policies](#module\_declarative\_policies) | ./modules/org_policies | n/a |
 | <a name="module_rcp"></a> [rcp](#module\_rcp) | ./modules/org_policies | n/a |
 | <a name="module_scp"></a> [scp](#module\_scp) | ./modules/org_policies | n/a |
-| <a name="module_security-services"></a> [security-services](#module\_security-services) | ./modules/security_services | n/a |
 | <a name="module_security_account"></a> [security\_account](#module\_security\_account) | ./modules/account | n/a |
 
 ## Resources
@@ -180,7 +179,7 @@ Run `make generate-module-docs` in the `org-kickstart-site/` directory to refres
 | <a name="input_security_account_name"></a> [security\_account\_name](#input\_security\_account\_name) | Name of the Security Account | `string` | `"Security Account"` | no |
 | <a name="input_security_account_root_email"></a> [security\_account\_root\_email](#input\_security\_account\_root\_email) | Root Email address for the security account | `string` | n/a | yes |
 | <a name="input_security_account_stacks"></a> [security\_account\_stacks](#input\_security\_account\_stacks) | Map of CloudFormation stacks to deploy into the security account. Exactly one of template\_file (local path relative to path.root) or template\_url (S3/HTTPS URL) must be set per stack. If regions is omitted, the stack is deployed only in the base org-kickstart region. | <pre>map(<br/>    object({<br/>      stack_name         = string<br/>      template_file      = optional(string)<br/>      template_url       = optional(string)<br/>      regions            = optional(list(string))<br/>      parameters         = optional(map(string), {})<br/>      timeout_in_minutes = optional(number, 15)<br/>      on_failure         = optional(string, "DO_NOTHING")<br/>    })<br/>  )</pre> | `{}` | no |
-| <a name="input_security_services"></a> [security\_services](#input\_security\_services) | Explicitly disable or not manage a security service | <pre>object({<br/>    disable_guardduty   = optional(bool, false)<br/>    disable_macie       = optional(bool, false)<br/>    disable_inspector   = optional(bool, false)<br/>    disable_securityhub = optional(bool, false)<br/>    disable_stacksets   = optional(bool, false)<br/>  })</pre> | n/a | yes |
+| <a name="input_security_services"></a> [security\_services](#input\_security\_services) | Explicitly disable or not manage a legacy security service. GuardDuty, Macie, and Inspector are no longer managed here; use security\_hub\_configuration. | <pre>object({<br/>    disable_securityhub = optional(bool, false)<br/>    disable_stacksets   = optional(bool, false)<br/>  })</pre> | n/a | yes |
 | <a name="input_service_control_policies"></a> [service\_control\_policies](#input\_service\_control\_policies) | Map of SCPs to create and attach. | <pre>map(<br/>    object({<br/>      policy_name        = string<br/>      policy_description = string<br/>      policy_json_file   = string<br/>      policy_targets     = optional(list(string), ["Root"])<br/>      policy_vars        = optional(map(string), {})<br/>      do_not_attach      = optional(bool, false)<br/>    })<br/>  )</pre> | `{}` | no |
 | <a name="input_session_duration"></a> [session\_duration](#input\_session\_duration) | Admin Permission Set Session Duration | `string` | `"PT8H"` | no |
 | <a name="input_sso_instance_region"></a> [sso\_instance\_region](#input\_sso\_instance\_region) | Region where the AWS SSO instance is configured | `string` | `"us-east-1"` | no |

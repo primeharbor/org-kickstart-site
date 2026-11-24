@@ -68,13 +68,12 @@ top-level variables. Below are the key configuration parameters.
 
 ### Security Services
 
-Configure which security services to enable/disable (each defaults to `false`):
+Disable the legacy Security Hub v1 stack or the audit-role StackSet (each defaults to `false`).
+GuardDuty, Macie, and Inspector are no longer managed here; use
+[`security_hub_configuration`](#security-hub-20) for Security Hub 2.0, GuardDuty, and Inspector.
 
 ```hcl
 security_services = {
-  disable_guardduty   = false
-  disable_macie       = false
-  disable_inspector   = false
   disable_securityhub = false
   disable_stacksets   = false
 }
@@ -123,7 +122,7 @@ security_hub_configuration = {
 | `enable_inspector_lambda_code_scanning` | bool | `false` | Whether the `EnableInspector` policy turns on Amazon Inspector Lambda *code* scanning (source-code CVE scans, billed separately from Lambda standard/dependency scanning). Defaults off to avoid quiet cost creep. Lambda standard scanning stays on regardless. Only meaningful when `enable_inspector_for_all_accounts = true` |
 | `create_cost_estimation_role` | bool | `true` | Create `AwsSecurityHubCostEstimatorCrossAccountRole` in the payer account |
 | `create_org_delegation_policy` | bool | `true` | Create the Organizations resource policy for security account delegation |
-| `enable_threat_detection` | bool | `false` | Foundational GuardDuty: per-region on the security account, creates `aws_guardduty_detector`, `aws_guardduty_organization_admin_account` (from payer), and `aws_guardduty_organization_configuration` with `auto_enable_organization_members = "ALL"`. Requires `security_services.disable_guardduty = true` to avoid a conflict with the deprecated `modules/security_services/guardduty.tf`. See note on existing-account enrollment below |
+| `enable_threat_detection` | bool | `false` | Foundational GuardDuty: per-region on the security account, creates `aws_guardduty_detector`, `aws_guardduty_organization_admin_account` (from payer), and `aws_guardduty_organization_configuration` with `auto_enable_organization_members = "ALL"`. See note on existing-account enrollment below |
 | `threat_detection_features` | object | `{}` | Per-feature toggles for extended GuardDuty. Each `enable_*` = `true` creates one `aws_guardduty_organization_configuration_feature` resource per enabled region with `auto_enable = "ALL"`. Fields: `enable_ebs_malware_scanning`, `enable_eks_protection`, `enable_s3_protection`, `enable_lambda_protection`, `enable_rds_protection`, `enable_runtime_monitoring`, `enable_eks_runtime_monitoring` (legacy), `enable_ai_analyst` (preview). All default to `false` |
 | `aggregation_region` | string | `"us-east-1"` | Security Hub 2.0 aggregation region |
 | `enable_security_hub_cspm` | bool | `false` | Opt in to Security Hub CSPM (Cloud Security Posture Management) driven from the v2 delegated admin: creates `aws_securityhub_finding_aggregator` (`ALL_REGIONS` — required by AWS Central Configuration, distinct from `aws_securityhub_aggregator_v2`), `aws_securityhub_organization_configuration` (`CENTRAL` mode), a configuration policy named `org_kickstart_standards`, and attaches it to the Root OU. Requires `enable_security_hub_2 = true` and `security_services.disable_securityhub = true` (variable validations enforce both). Discover standard ARNs with `aws securityhub describe-standards`. See [Security Hub 2.0 → Enabling Security Hub CSPM standards](../../security-hub-2/#enabling-security-hub-cspm-standards) |

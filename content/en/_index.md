@@ -46,8 +46,8 @@ Deploy a fully governed AWS Organization from a single `terraform apply`.
 
 {{% blocks/feature title="Security by Default" icon="fa-shield-halved" %}}
 
-Automatically delegates and configures **GuardDuty**, **Security Hub**, **Inspector**, and **Macie**
-across every region and every account in your organization.
+Delegates **GuardDuty**, **Security Hub**, and **Inspector** to a dedicated Security Account
+and enables them org-wide with AWS Organizations policies and delegated-admin auto-enable.
 
 {{% /blocks/feature %}}
 

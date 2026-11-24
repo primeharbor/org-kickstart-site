@@ -75,13 +75,6 @@ The region in each ARN must match `aggregation_region`. You can discover other s
 account. See [Enabling Security Hub CSPM standards](#enabling-security-hub-cspm-standards)
 below for the full details.
 
-**Constraint:** `enable_threat_detection = true` requires
-`security_services.disable_guardduty = true` (or the whole `security_services` block to
-be absent). Otherwise the deprecated `modules/security_services/guardduty.tf` and the
-new resources in `security_hub_2.tf` would both try to manage GuardDuty at the same time
-and fight each other on every apply. A validation on the variable enforces this at plan
-time.
-
 **Constraint:** `enable_security_hub_cspm = true` requires `enable_security_hub_2 = true`
 (CSPM central configuration is driven from the v2 delegated admin) *and*
 `security_services.disable_securityhub = true` (or the whole `security_services` block
@@ -510,10 +503,37 @@ $ python3 scripts/wipe_sechub_cspm.py
 $ python3 scripts/wipe_guardduty.py
 ```
 
-After the scripts finish, remove `security_hub_configuration` (and any related
-`security_services` entries) from tfvars and run `terraform apply` to clean up
-Terraform state.
+After the scripts finish, remove `security_hub_configuration` from tfvars and run
+`terraform apply` to clean up Terraform state. `scripts/status_security_services.py` is a
+read-only check that reports anything still enabled afterwards.
 
 **These scripts are destructive.** They make live AWS API calls to disable services
 across every account in every region. Run them only on orgs where you actually want
 Security Hub / GuardDuty gone.
+
+## Migrating off the legacy security services module
+
+`security_services.tf` and `modules/security_services/` have been removed. That module ran
+once per region and managed GuardDuty and Macie in each account, so plan cost grew with
+*API calls × regions × accounts*. See [Concepts → Security Services](../concepts/#why-org-wide-policies-instead-of-per-region-per-account-resources)
+for the reasoning.
+
+What upgrading does:
+
+- A `removed { from = module.security-services }` block with `destroy = false` (in
+  `removed.tf`) drops anything the module created from Terraform state **without
+  destroying it**. GuardDuty and Macie keep running as they were.
+- Terraform `>= 1.7` is now required (the first release with `removed` blocks).
+- `security_services.disable_guardduty`, `disable_macie`, and `disable_inspector` are no
+  longer used. Leaving them in tfvars is harmless; Terraform discards the extra attributes.
+  `disable_securityhub` and `disable_stacksets` still apply.
+- `enable_threat_detection = true` no longer requires `security_services.disable_guardduty = true`.
+
+After upgrading:
+
+- **GuardDuty:** set `enable_threat_detection = true` to have org-kickstart manage it.
+  Because the detectors and delegated admin already exist, either import them into the
+  `security_hub_2.tf` addresses or run `scripts/wipe_guardduty.py` first and let
+  org-kickstart recreate them.
+- **Macie:** manage it outside org-kickstart, or disable it in the console.
+- Run `scripts/status_security_services.py` to see what is still enabled.

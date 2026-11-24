@@ -138,4 +138,5 @@ unintended changes on the first apply:
 - **CloudTrail**: `cloudtrail_bucket_name = null`
 - **SSO**: `disable_sso_management = true`
 - **Audit Role StackSet**: `deploy_audit_role = false`
-- **Security Services**: use the `security_services` block with `disable_*` flags
+- **Security Hub 2.0 / GuardDuty / Inspector**: omit `security_hub_configuration`
+- **Legacy Security Hub v1**: `security_services.disable_securityhub = true`

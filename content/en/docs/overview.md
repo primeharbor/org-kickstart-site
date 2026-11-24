@@ -35,9 +35,9 @@ the governance — without the baggage.
 
 Org Kickstart deploys and manages:
 
-1. **Security Account** — Creates a [dedicated security account](https://www.chrisfarris.com/post/securityaccount/) and delegates [GuardDuty](https://aws.amazon.com/guardduty/), [Macie](https://aws.amazon.com/macie/), [Inspector](https://aws.amazon.com/inspector/), [Security Hub](https://aws.amazon.com/security-hub/), [SSO](https://aws.amazon.com/iam/identity-center/), and [CloudFormation StackSets](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/what-is-cfnstacksets.html)
-   to a dedicated Security Account. Configures all security services in every default region
-   across all accounts.
+1. **Security Account** — Creates a [dedicated security account](https://www.chrisfarris.com/post/securityaccount/) and delegates [GuardDuty](https://aws.amazon.com/guardduty/), [Inspector](https://aws.amazon.com/inspector/), [Security Hub](https://aws.amazon.com/security-hub/), [SSO](https://aws.amazon.com/iam/identity-center/), and [CloudFormation StackSets](https://docs.aws.amazon.com/AWSCloudFormation/latest/UserGuide/what-is-cfnstacksets.html)
+   to a dedicated Security Account. Security Hub 2.0, GuardDuty, and Inspector are enabled
+   org-wide through [`security_hub_configuration`](../security-hub-2/).
 2. **CloudTrail** — Creates a [CloudTrail](https://aws.amazon.com/cloudtrail/) bucket in the Security Account and enables an Organizations
    CloudTrail in the Management Account.
 3. **Alternate Contacts** — Sets Billing, Operations, and Security contacts for all AWS accounts.
@@ -66,7 +66,8 @@ Org Kickstart deploys and manages:
 - CloudTrail management: `cloudtrail_bucket_name = null`
 - SSO management: `disable_sso_management = true`
 - Audit Role StackSet: `deploy_audit_role = false`
-- Security services: `security_services` object with `disable_*` flags
+- Security Hub 2.0, GuardDuty, Inspector: omit `security_hub_configuration`
+- Legacy Security Hub v1 / StackSets: `security_services.disable_securityhub` / `disable_stacksets`
 - CUR reports: `cur_report_frequency = "NONE"`
 - Alternate contacts: omit contact blocks from tfvars
 
